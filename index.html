@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>College Course Registration System</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,sans-serif;background:#f2f5f9;color:#222}
+  .nav{background:#1f3a5f;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  .nav a{color:#fff;margin-left:16px;text-decoration:none;cursor:pointer}
+  .nav a:hover{text-decoration:underline}
+  .box{max-width:820px;margin:24px auto;background:#fff;padding:24px;border-radius:8px}
+  input{display:block;width:100%;padding:10px;margin:8px 0;border:1px solid #ccc;border-radius:4px}
+  button{background:#1f3a5f;color:#fff;border:0;padding:8px 16px;border-radius:4px;cursor:pointer}
+  button.red{background:#c0392b}
+  button.grey{background:#6b7785}
+  table{width:100%;border-collapse:collapse}
+  th,td{border-bottom:1px solid #ddd;padding:10px;text-align:left}
+  th{background:#eef2f7}
+  .ok{background:#e6f6ea;color:#1e7e34;padding:10px;border-radius:4px;margin-bottom:12px}
+  .err{background:#fdecea;color:#b02a37;padding:10px;border-radius:4px;margin-bottom:12px}
+  .tabs button{margin-right:8px}
+  .sql{background:#1e1e1e;color:#9be39b;font-family:Consolas,monospace;font-size:13px;padding:12px;border-radius:6px;max-height:200px;overflow:auto}
+  .sql div{margin-bottom:4px}
+  .note{font-size:13px;color:#666}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row input{flex:1;min-width:120px}
+  .wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <b>College Course Registration System</b>
+  <span id="menu"></span>
+</div>
+
+<div class="box" id="app"></div>
+
+<div class="box">
+  <b>SQL executed (equivalent queries)</b>
+  <div class="sql" id="sqllog"><div>-- actions you perform will appear here</div></div>
+  <p class="note">Demo version: data is stored in this browser (localStorage). The Java + JDBC + MySQL version is in the <code>src</code> and <code>WebContent</code> folders of this repository.</p>
+  <button class="grey" onclick="resetDB()">Reset demo data</button>
+</div>
+
+<script>
+const KEY = 'course_reg_db_v1';
+let db, current = null, msg = '', err = '', view = 'login', sqlLines = [];
+
+/* ---------- storage ---------- */
+function seed() {
+  return {
+    nextStudent: 1, nextCourse: 6, nextReg: 1,
+    students: [],
+    courses: [
+      {id:1, code:'ME101', name:'Engineering Mechanics', credits:4, seats:30},
+      {id:2, code:'ME102', name:'Thermodynamics', credits:3, seats:25},
+      {id:3, code:'ME103', name:'Engineering Graphics (CAD)', credits:3, seats:20},
+      {id:4, code:'CS101', name:'Problem Solving using Python', credits:3, seats:40},
+      {id:5, code:'MA101', name:'Engineering Mathematics I', credits:4, seats:50}
+    ],
+    registrations: []
+  };
+}
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.courses) return d; } catch (e) {}
+  return seed();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} }
+function resetDB() {
+  if (!confirm('Delete all demo data?')) return;
+  db = seed(); save(); current = null; view = 'login'; sqlLines = []; msg = ''; err = '';
+  render();
+}
+
+/* ---------- helpers ---------- */
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return String(h); }
+function log(sql) {
+  sqlLines.unshift(sql);
+  sqlLines = sqlLines.slice(0, 12);
+  document.getElementById('sqllog').innerHTML = sqlLines.map(l => '<div>' + esc(l) + '</div>').join('');
+}
+function go(v) { view = v; msg = ''; err = ''; render(); }
+function val(id) { return document.getElementById(id).value.trim(); }
+
+/* ---------- actions ---------- */
+function doRegister() {
+  const name = val('r_name'), email = val('r_email').toLowerCase(), pass = val('r_pass'), dept = val('r_dept');
+  if (!name || !email || !pass || !dept) { err = 'Fill all fields.'; render(); return; }
+  if (db.students.some(s => s.email === email)) { err = 'Email already registered.'; render(); return; }
+  db.students.push({id: db.nextStudent++, name, email, password: hash(pass), department: dept});
+  log(`INSERT INTO students (name, email, password, department) VALUES ('${name}', '${email}', '****', '${dept}');`);
+  save(); view = 'login'; err = ''; msg = 'Registered successfully. Please login.'; render();
+}
+function doLogin() {
+  const email = val('l_email').toLowerCase(), pass = hash(document.getElementById('l_pass').value);
+  log(`SELECT student_id, name FROM students WHERE email='${email}' AND password='****';`);
+  const s = db.students.find(x => x.email === email && x.password === pass);
+  if (!s) { err = 'Invalid email or password.'; render(); return; }
+  current = s.id; try { sessionStorage.setItem('sid', s.id); } catch (e) {}
+  view = 'courses'; msg = ''; err = ''; render();
+}
+function doLogout() {
+  current = null; try { sessionStorage.removeItem('sid'); } catch (e) {}
+  view = 'login'; msg = ''; err = ''; render();
+}
+function enroll(cid) {
+  const c = db.courses.find(x => x.id === cid);
+  const r = db.registrations.find(x => x.student === current && x.course === cid);
+  log(`SELECT status FROM registrations WHERE student_id=${current} AND course_id=${cid};`);
+  if (r && r.status === 'ENROLLED') { msg = ''; err = 'Already enrolled in this course.'; render(); return; }
+  if (c.seats <= 0) { msg = ''; err = 'No seats available.'; render(); return; }
+  c.seats--;
+  log(`UPDATE courses SET seats = seats - 1 WHERE course_id=${cid} AND seats > 0;`);
+  if (!r) {
+    db.registrations.push({id: db.nextReg++, student: current, course: cid, status: 'ENROLLED', date: new Date().toLocaleString()});
+    log(`INSERT INTO registrations (student_id, course_id, status) VALUES (${current}, ${cid}, 'ENROLLED');`);
+  } else {
+    r.status = 'ENROLLED'; r.date = new Date().toLocaleString();
+    log(`UPDATE registrations SET status='ENROLLED', reg_date=NOW() WHERE student_id=${current} AND course_id=${cid};`);
+  }
+  save(); err = ''; msg = 'Enrolled successfully.'; render();
+}
+function drop(cid) {
+  const r = db.registrations.find(x => x.student === current && x.course === cid && x.status === 'ENROLLED');
+  if (!r) { msg = ''; err = 'You are not enrolled in this course.'; render(); return; }
+  r.status = 'DROPPED';
+  log(`UPDATE registrations SET status='DROPPED' WHERE student_id=${current} AND course_id=${cid};`);
+  db.courses.find(x => x.id === cid).seats++;
+  log(`UPDATE courses SET seats = seats + 1 WHERE course_id=${cid};`);
+  save(); err = ''; msg = 'Course dropped.'; render();
+}
+function addCourse() {
+  const code = val('c_code').toUpperCase(), name = val('c_name'), credits = parseInt(val('c_credits')), seats = parseInt(val('c_seats'));
+  if (!code || !name || !(credits > 0) || !(seats >= 0)) { err = 'Enter valid course details.'; render(); return; }
+  if (db.courses.some(c => c.code === code)) { err = 'Course code already exists.'; render(); return; }
+  db.courses.push({id: db.nextCourse++, code, name, credits, seats});
+  log(`INSERT INTO courses (code, name, credits, seats) VALUES ('${code}', '${name}', ${credits}, ${seats});`);
+  save(); err = ''; msg = 'Course added.'; render();
+}
+function updateProfile() {
+  const name = val('p_name'), dept = val('p_dept');
+  if (!name || !dept) { err = 'Fill all fields.'; render(); return; }
+  const s = db.students.find(x => x.id === current);
+  s.name = name; s.department = dept;
+  log(`UPDATE students SET name='${name}', department='${dept}' WHERE student_id=${current};`);
+  save(); err = ''; msg = 'Profile updated.'; render();
+}
+
+/* ---------- views ---------- */
+function flash() {
+  return (msg ? `<div class="ok">${esc(msg)}</div>` : '') + (err ? `<div class="err">${esc(err)}</div>` : '');
+}
+function render() {
+  const menu = document.getElementById('menu'), app = document.getElementById('app');
+  const me = db.students.find(x => x.id === current);
+  if (!me) { current = null; if (view !== 'register') view = 'login'; }
+  menu.innerHTML = me
+    ? `<a onclick="go('courses')">All Courses</a><a onclick="go('mycourses')">My Courses</a><a onclick="go('profile')">Profile</a><a onclick="doLogout()">Logout (${esc(me.name)})</a>`
+    : '';
+
+  if (!me && view === 'register') {
+    app.innerHTML = flash() + `<h2>Student Registration</h2>
+      <input id="r_name" placeholder="Full name">
+      <input id="r_email" type="email" placeholder="Email">
+      <input id="r_pass" type="password" placeholder="Password">
+      <input id="r_dept" placeholder="Department (e.g. Mechanical)">
+      <button onclick="doRegister()">Register</button>
+      <p>Already registered? <a href="#" onclick="go('login');return false">Login</a></p>`;
+  } else if (!me) {
+    app.innerHTML = flash() + `<h2>Student Login</h2>
+      <input id="l_email" type="email" placeholder="Email">
+      <input id="l_pass" type="password" placeholder="Password">
+      <button onclick="doLogin()">Login</button>
+      <p>New student? <a href="#" onclick="go('register');return false">Register here</a></p>`;
+  } else if (view === 'courses') {
+    const rows = db.courses.map(c => {
+      const r = db.registrations.find(x => x.student === current && x.course === c.id);
+      const en = r && r.status === 'ENROLLED';
+      return `<tr><td>${esc(c.code)}</td><td>${esc(c.name)}</td><td>${c.credits}</td><td>${c.seats}</td>
+        <td>${en ? `<button class="red" onclick="drop(${c.id})">Drop</button>` : `<button onclick="enroll(${c.id})">Enroll</button>`}</td></tr>`;
+    }).join('');
+    app.innerHTML = flash() + `<h2>Available Courses</h2><div class="wrap"><table>
+      <tr><th>Code</th><th>Course</th><th>Credits</th><th>Seats Left</th><th>Action</th></tr>${rows}</table></div>
+      <h3>Add a new course</h3>
+      <div class="row"><input id="c_code" placeholder="Code"><input id="c_name" placeholder="Course name">
+      <input id="c_credits" type="number" min="1" placeholder="Credits"><input id="c_seats" type="number" min="0" placeholder="Seats"></div>
+      <button onclick="addCourse()">Add Course</button>`;
+  } else if (view === 'mycourses') {
+    log(`SELECT c.code, c.name, c.credits FROM courses c JOIN registrations r ON r.course_id=c.course_id WHERE r.student_id=${current} AND r.status='ENROLLED';`);
+    const mine = db.registrations.filter(r => r.student === current && r.status === 'ENROLLED')
+      .map(r => ({r, c: db.courses.find(x => x.id === r.course)}));
+    const total = mine.reduce((t, x) => t + x.c.credits, 0);
+    const rows = mine.map(x => `<tr><td>${esc(x.c.code)}</td><td>${esc(x.c.name)}</td><td>${x.c.credits}</td><td>${esc(x.r.date)}</td>
+      <td><button class="red" onclick="drop(${x.c.id})">Drop</button></td></tr>`).join('');
+    app.innerHTML = flash() + `<h2>My Courses</h2><div class="wrap"><table>
+      <tr><th>Code</th><th>Course</th><th>Credits</th><th>Enrolled on</th><th>Action</th></tr>
+      ${rows || '<tr><td colspan="5">No courses enrolled yet.</td></tr>'}</table></div>
+      <p><b>Total credits: ${total}</b></p>`;
+  } else if (view === 'profile') {
+    app.innerHTML = flash() + `<h2>My Profile</h2>
+      <input id="p_name" value="${esc(me.name)}">
+      <input value="${esc(me.email)}" disabled>
+      <input id="p_dept" value="${esc(me.department)}">
+      <button onclick="updateProfile()">Update Profile</button>`;
+  }
+}
+
+/* ---------- start ---------- */
+db = load();
+try { const sid = parseInt(sessionStorage.getItem('sid')); if (sid && db.students.some(s => s.id === sid)) { current = sid; view = 'courses'; } } catch (e) {}
+render();
+</script>
+</body>
+</html>
